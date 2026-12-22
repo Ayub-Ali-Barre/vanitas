@@ -1,0 +1,9 @@
+/target/
+/.agents/
+/design-skills/
+**/__pycache__/
+**/*.pyc
+**/*.rs.bk
+*.pdb
+.DS_Store
+Thumbs.db
