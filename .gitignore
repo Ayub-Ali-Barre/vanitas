@@ -1,6 +1,7 @@
 /target/
 /.agents/
 /design-skills/
+/design-system/
 **/__pycache__/
 **/*.pyc
 **/*.rs.bk
