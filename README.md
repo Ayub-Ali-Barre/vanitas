@@ -1,5 +1,7 @@
 # Vanitas
 
+> **Status:** Projektet är under aktiv utveckling (*in development*). Funktioner, design och strömning kan komma att ändras.
+
 En lättviktig och snabb musikspelare för skrivbordet byggd i **Rust** med **egui / eframe** och **rodio**.
 
 ## Funktioner
