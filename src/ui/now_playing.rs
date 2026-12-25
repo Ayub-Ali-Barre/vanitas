@@ -1,7 +1,7 @@
 use crate::icons::{self, Icon};
 use crate::lyrics::LyricsState;
 use crate::models::{LibraryData, NowPlayingTab, Track};
-use crate::theme::{arrow_button, card_frame, draw_cover_art, format_seconds, icon_button, pill_button, palette};
+use crate::theme::{arrow_button, card_frame, draw_cover_art_img, format_seconds, icon_button, pill_button, palette};
 use eframe::egui::{self, RichText, Rounding, Vec2};
 
 pub struct NowPlayingActions {
@@ -73,12 +73,14 @@ pub fn show(
                     ui.set_width(left_outer_w - 34.0);
                     if let Some(track) = current_track {
                         let art_w = left_outer_w - 34.0;
-                        draw_cover_art(
+                        let cover_url = track.effective_cover_url();
+                        draw_cover_art_img(
                             ui,
                             Vec2::new(art_w, art_w),
                             track.cover_color,
                             &track.title,
                             10,
+                            cover_url.as_deref(),
                         );
                         ui.add_space(12.0);
                         ui.label(
@@ -248,12 +250,14 @@ pub fn show(
                             if let Some(track) = current_track {
                                 ui.add_space(6.0);
                                 ui.horizontal(|ui| {
-                                    draw_cover_art(
+                                    let cover_url = track.effective_cover_url();
+                                    draw_cover_art_img(
                                         ui,
                                         Vec2::splat(34.0),
                                         track.cover_color,
                                         &track.title,
                                         6,
+                                        cover_url.as_deref(),
                                     );
                                     ui.add_space(6.0);
                                     ui.vertical(|ui| {
@@ -306,12 +310,14 @@ pub fn show(
                                         continue;
                                     };
                                     ui.horizontal(|ui| {
-                                        if draw_cover_art(
+                                        let cover_url = track.effective_cover_url();
+                                        if draw_cover_art_img(
                                             ui,
                                             Vec2::splat(32.0),
                                             track.cover_color,
                                             &track.title,
                                             6,
+                                            cover_url.as_deref(),
                                         )
                                         .clicked()
                                         {

@@ -13,7 +13,10 @@ mod youtube;
 use audio::AudioEngine;
 use eframe::egui;
 use lyrics::{LyricsFetcher, LyricsState};
-use models::{LibraryData, LibraryTab, NowPlayingTab, Page, Playlist, SearchFilter, Settings, Track};
+use models::{
+    LibraryData, LibraryTab, NowPlayingTab, Page, Playlist, RepeatMode, SearchFilter, Settings,
+    Track,
+};
 use spotify::SpotifyImporter;
 use std::time::Duration;
 use youtube::YouTubeSearcher;
@@ -56,8 +59,9 @@ struct VanitasApp {
 
     current_track_id: Option<String>,
     queue: Vec<String>,
+    history: Vec<String>,
     shuffle: bool,
-    repeat: bool,
+    repeat: RepeatMode,
 
     search_query: String,
     search_filter: SearchFilter,
@@ -95,8 +99,9 @@ impl VanitasApp {
             spotify_input: String::new(),
             current_track_id: first_id,
             queue,
+            history: Vec::new(),
             shuffle: false,
-            repeat: false,
+            repeat: RepeatMode::Off,
             search_query: String::new(),
             search_filter: SearchFilter::All,
             focus_search: false,
@@ -138,7 +143,21 @@ impl VanitasApp {
     }
 
     fn play_track(&mut self, id: &str) {
+        self.play_track_internal(id, true);
+    }
+
+    fn play_track_internal(&mut self, id: &str, push_history: bool) {
         if let Some(track) = self.ensure_track_in_library(id) {
+            if push_history {
+                if let Some(prev) = self.current_track_id.clone() {
+                    if prev != track.id {
+                        self.history.push(prev);
+                        if self.history.len() > 50 {
+                            self.history.remove(0);
+                        }
+                    }
+                }
+            }
             self.current_track_id = Some(track.id.clone());
             self.lyrics_state =
                 self.lyrics_fetcher
@@ -180,12 +199,28 @@ impl VanitasApp {
     }
 
     fn play_next(&mut self) {
-        if let Some(next_id) = self.queue.first().cloned() {
-            self.queue.remove(0);
-            self.play_track(&next_id);
-        } else if self.repeat {
+        if self.repeat == RepeatMode::One {
             if let Some(curr) = self.current_track_id.clone() {
-                self.play_track(&curr);
+                self.play_track_internal(&curr, false);
+            }
+            return;
+        }
+        if !self.queue.is_empty() {
+            let idx = if self.shuffle && self.queue.len() > 1 {
+                pseudo_rand_usize() % self.queue.len()
+            } else {
+                0
+            };
+            let next_id = self.queue.remove(idx);
+            if self.repeat == RepeatMode::All {
+                if let Some(curr) = self.current_track_id.clone() {
+                    self.queue.push(curr);
+                }
+            }
+            self.play_track_internal(&next_id, true);
+        } else if self.repeat == RepeatMode::All {
+            if let Some(curr) = self.current_track_id.clone() {
+                self.play_track_internal(&curr, false);
             }
         } else {
             self.audio.stop();
@@ -346,8 +381,13 @@ impl eframe::App for VanitasApp {
                 if act.prev {
                     if pos > 3.0 {
                         self.audio.seek(0.0);
+                    } else if let Some(prev_id) = self.history.pop() {
+                        if let Some(curr) = self.current_track_id.clone() {
+                            self.queue.insert(0, curr);
+                        }
+                        self.play_track_internal(&prev_id, false);
                     } else if let Some(id) = self.current_track_id.clone() {
-                        self.play_track(&id);
+                        self.play_track_internal(&id, false);
                     }
                 }
                 if act.next {
@@ -355,9 +395,16 @@ impl eframe::App for VanitasApp {
                 }
                 if act.toggle_shuffle {
                     self.shuffle = !self.shuffle;
+                    if self.shuffle && self.queue.len() > 1 {
+                        shuffle_vec(&mut self.queue);
+                    }
                 }
                 if act.toggle_repeat {
-                    self.repeat = !self.repeat;
+                    self.repeat = match self.repeat {
+                        RepeatMode::Off => RepeatMode::All,
+                        RepeatMode::All => RepeatMode::One,
+                        RepeatMode::One => RepeatMode::Off,
+                    };
                 }
                 if act.toggle_like {
                     if let Some(id) = &self.current_track_id {
@@ -559,12 +606,17 @@ impl eframe::App for VanitasApp {
                             if let Some(id) = act.play_track_id {
                                 self.play_track(&id);
                             }
-                            if let Some((pl_id, _shuffle)) = act.play_playlist_id {
+                            if let Some((pl_id, do_shuffle)) = act.play_playlist_id {
                                 if let Some(pl) =
                                     self.library.playlists.iter().find(|p| p.id == pl_id).cloned()
                                 {
-                                    if let Some(first) = pl.track_ids.first().cloned() {
-                                        self.queue = pl.track_ids.into_iter().skip(1).collect();
+                                    let mut ids = pl.track_ids;
+                                    if do_shuffle {
+                                        self.shuffle = true;
+                                        shuffle_vec(&mut ids);
+                                    }
+                                    if let Some(first) = ids.first().cloned() {
+                                        self.queue = ids.into_iter().skip(1).collect();
                                         self.play_track(&first);
                                     }
                                 }
@@ -662,5 +714,32 @@ impl eframe::App for VanitasApp {
                     }
                 });
             });
+    }
+}
+
+fn pseudo_rand_usize() -> usize {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(1);
+    let mut x = (nanos as u64) ^ ((nanos >> 64) as u64);
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    x as usize
+}
+
+fn shuffle_vec(items: &mut [String]) {
+    let len = items.len();
+    if len <= 1 {
+        return;
+    }
+    let mut seed = pseudo_rand_usize() as u64;
+    for i in (1..len).rev() {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let j = (seed as usize) % (i + 1);
+        items.swap(i, j);
     }
 }

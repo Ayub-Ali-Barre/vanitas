@@ -1,6 +1,6 @@
 use crate::icons::{self, Icon};
 use crate::models::{LibraryData, Page};
-use crate::theme::{draw_cover_art, paint_top_specular, palette};
+use crate::theme::{draw_cover_art_img, paint_top_specular, palette};
 use eframe::egui::{self, Margin, RichText, Rounding, Stroke, Vec2};
 
 pub struct HomeActions {
@@ -110,12 +110,14 @@ pub fn show(ui: &mut egui::Ui, library: &LibraryData) -> HomeActions {
                 .show(ui, |ui| {
                     ui.vertical(|ui| {
                         ui.set_width(card_inner_w);
-                        let cover_resp = draw_cover_art(
+                        let cover_url = track.effective_cover_url();
+                        let cover_resp = draw_cover_art_img(
                             ui,
                             Vec2::new(card_inner_w, card_inner_w * 0.88),
                             track.cover_color,
                             &track.title,
                             8,
+                            cover_url.as_deref(),
                         );
                         ui.add_space(6.0);
                         ui.label(

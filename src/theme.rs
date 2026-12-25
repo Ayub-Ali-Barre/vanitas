@@ -1,6 +1,9 @@
 use crate::icons::{self, Icon};
 use crate::models::ThemeMode;
 use eframe::egui::{self, Color32, Margin, Rounding, Stroke, Vec2};
+use std::collections::HashMap;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Mutex, OnceLock};
 
 /// Färgpalett: Primary Black, Secondary Ultramarine, Tertiary Aqua med genomskinlig glaseffekt.
 #[derive(Clone, Copy)]
@@ -226,12 +229,112 @@ pub fn icon_button(
     resp
 }
 
+enum CoverEntry {
+    Loading,
+    Ready(egui::TextureHandle),
+    Failed,
+}
+
+struct CoverCache {
+    entries: HashMap<String, CoverEntry>,
+    tx: Sender<(String, Option<egui::ColorImage>)>,
+    rx: Receiver<(String, Option<egui::ColorImage>)>,
+}
+
+impl CoverCache {
+    fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            entries: HashMap::new(),
+            tx,
+            rx,
+        }
+    }
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        while let Ok((url, img_opt)) = self.rx.try_recv() {
+            match img_opt {
+                Some(img) => {
+                    let tex = ctx.load_texture(
+                        format!("cover:{url}"),
+                        img,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    self.entries.insert(url, CoverEntry::Ready(tex));
+                }
+                None => {
+                    self.entries.insert(url, CoverEntry::Failed);
+                }
+            }
+        }
+    }
+
+    fn get_or_fetch(&mut self, ctx: &egui::Context, url: &str) -> Option<egui::TextureHandle> {
+        self.poll(ctx);
+        match self.entries.get(url) {
+            Some(CoverEntry::Ready(tex)) => return Some(tex.clone()),
+            Some(CoverEntry::Loading) | Some(CoverEntry::Failed) => return None,
+            None => {}
+        }
+        self.entries.insert(url.to_string(), CoverEntry::Loading);
+        let url_s = url.to_string();
+        let tx = self.tx.clone();
+        let ctx_c = ctx.clone();
+        std::thread::spawn(move || {
+            let img = fetch_and_decode_cover(&url_s);
+            let _ = tx.send((url_s, img));
+            ctx_c.request_repaint();
+        });
+        None
+    }
+}
+
+fn cover_cache() -> &'static Mutex<CoverCache> {
+    static CACHE: OnceLock<Mutex<CoverCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(CoverCache::new()))
+}
+
+fn fetch_and_decode_cover(url: &str) -> Option<egui::ColorImage> {
+    use std::io::Read;
+    let resp = ureq::get(url)
+        .set("User-Agent", "Mozilla/5.0")
+        .timeout(std::time::Duration::from_secs(6))
+        .call()
+        .ok()?;
+    let mut bytes = Vec::new();
+    resp.into_reader().take(4 * 1024 * 1024).read_to_end(&mut bytes).ok()?;
+    let dyn_img = image::load_from_memory(&bytes).ok()?;
+    let w = dyn_img.width();
+    let h = dyn_img.height();
+    let side = w.min(h);
+    let x = (w - side) / 2;
+    let y = (h - side) / 2;
+    let mut sq = dyn_img.crop_imm(x, y, side, side);
+    if side > 256 {
+        sq = sq.resize(256, 256, image::imageops::FilterType::Triangle);
+    }
+    let rgba = sq.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()))
+}
+
 pub fn draw_cover_art(
     ui: &mut egui::Ui,
     size: Vec2,
     color: [u8; 3],
     title: &str,
     radius: u8,
+) -> egui::Response {
+    draw_cover_art_img(ui, size, color, title, radius, None)
+}
+
+pub fn draw_cover_art_img(
+    ui: &mut egui::Ui,
+    size: Vec2,
+    color: [u8; 3],
+    title: &str,
+    radius: u8,
+    cover_url: Option<&str>,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     if response.hovered() {
@@ -243,28 +346,41 @@ pub fn draw_cover_art(
         } else {
             rect
         };
-        let painter = ui.painter();
-        let base = Color32::from_rgb(color[0], color[1], color[2]);
-        let darker = Color32::from_rgb(
-            color[0].saturating_sub(35),
-            color[1].saturating_sub(35),
-            color[2].saturating_sub(35),
-        );
-        painter.rect_filled(draw_rect, Rounding::same(radius as f32), darker);
-        let top_rect = egui::Rect::from_min_max(
-            draw_rect.min,
-            egui::pos2(draw_rect.max.x, draw_rect.min.y + draw_rect.height() * 0.58),
-        );
-        painter.rect_filled(top_rect, Rounding::same(radius as f32), base);
-        paint_top_specular(painter, draw_rect, radius as f32);
-        let initial = title.chars().next().unwrap_or('V').to_string();
-        painter.text(
-            draw_rect.center(),
-            egui::Align2::CENTER_CENTER,
-            initial,
-            egui::FontId::proportional(draw_rect.height() * 0.36),
-            Color32::from_white_alpha(225),
-        );
+        let tex_opt = cover_url.and_then(|u| {
+            cover_cache()
+                .lock()
+                .ok()
+                .and_then(|mut c| c.get_or_fetch(ui.ctx(), u))
+        });
+        if let Some(tex) = tex_opt {
+            egui::Image::new(&tex)
+                .rounding(Rounding::same(radius as f32))
+                .paint_at(ui, draw_rect);
+            paint_top_specular(ui.painter(), draw_rect, radius as f32);
+        } else {
+            let painter = ui.painter();
+            let base = Color32::from_rgb(color[0], color[1], color[2]);
+            let darker = Color32::from_rgb(
+                color[0].saturating_sub(35),
+                color[1].saturating_sub(35),
+                color[2].saturating_sub(35),
+            );
+            painter.rect_filled(draw_rect, Rounding::same(radius as f32), darker);
+            let top_rect = egui::Rect::from_min_max(
+                draw_rect.min,
+                egui::pos2(draw_rect.max.x, draw_rect.min.y + draw_rect.height() * 0.58),
+            );
+            painter.rect_filled(top_rect, Rounding::same(radius as f32), base);
+            paint_top_specular(painter, draw_rect, radius as f32);
+            let initial = title.chars().next().unwrap_or('V').to_string();
+            painter.text(
+                draw_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                initial,
+                egui::FontId::proportional(draw_rect.height() * 0.36),
+                Color32::from_white_alpha(225),
+            );
+        }
     }
     response
 }

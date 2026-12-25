@@ -191,6 +191,7 @@ fn resolve_tracks_on_youtube(raw_tracks: Vec<(String, String)>) -> Vec<Track> {
                 album: "Spotify-import".to_string(),
                 duration_secs: 200,
                 cover_color: [30, 180, 110],
+                cover_url: None,
                 liked: false,
                 downloaded: false,
                 local_path: None,

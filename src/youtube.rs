@@ -481,6 +481,15 @@ fn parse_renderer(r: &Value) -> Option<Track> {
         }
     }
 
+    let thumb_url = r
+        .pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.last())
+        .and_then(|t| t.get("url"))
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string())
+        .or_else(|| Some(format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg")));
+
     let color = color_from_id(video_id);
     Some(Track {
         id: format!("yt:{video_id}"),
@@ -489,6 +498,7 @@ fn parse_renderer(r: &Value) -> Option<Track> {
         album,
         duration_secs,
         cover_color: color,
+        cover_url: thumb_url,
         liked: false,
         downloaded: false,
         local_path: None,

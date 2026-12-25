@@ -1,6 +1,6 @@
 use crate::icons::{self, Icon};
 use crate::models::{LibraryData, LibraryTab, Page};
-use crate::theme::{arrow_button, card_frame, draw_cover_art, format_seconds, icon_button, pill_button, palette};
+use crate::theme::{arrow_button, card_frame, draw_cover_art_img, format_seconds, icon_button, pill_button, palette};
 use eframe::egui::{self, RichText, Rounding, Stroke, Vec2};
 
 pub struct LibraryActions {
@@ -150,12 +150,14 @@ pub fn show_library(
                             .show(ui, |ui| {
                                 ui.vertical(|ui| {
                                     ui.set_width(inner_w);
-                                    let c = draw_cover_art(
+                                    let pl_cover = library.playlist_cover_url(pl);
+                                    let c = draw_cover_art_img(
                                         ui,
                                         Vec2::new(inner_w, 145.0),
                                         pl.cover_color,
                                         &pl.name,
                                         8,
+                                        pl_cover.as_deref(),
                                     );
                                     ui.add_space(8.0);
                                     ui.label(
@@ -350,12 +352,14 @@ fn render_simple_track_list(
         for track in tracks {
             ui.separator();
             ui.horizontal(|ui| {
-                if draw_cover_art(
+                let cover_url = track.effective_cover_url();
+                if draw_cover_art_img(
                     ui,
                     Vec2::splat(34.0),
                     track.cover_color,
                     &track.title,
                     6,
+                    cover_url.as_deref(),
                 )
                 .clicked()
                 {
@@ -478,7 +482,15 @@ pub fn show_playlist(
             ui.set_width(card_w);
             ui.horizontal(|ui| {
                 ui.set_width(card_w);
-                draw_cover_art(ui, Vec2::splat(112.0), pl.cover_color, &pl.name, 10);
+                let pl_cover = library.playlist_cover_url(&pl);
+                draw_cover_art_img(
+                    ui,
+                    Vec2::splat(112.0),
+                    pl.cover_color,
+                    &pl.name,
+                    10,
+                    pl_cover.as_deref(),
+                );
                 ui.add_space(16.0);
                 ui.vertical(|ui| {
                     if *rename_active {
@@ -581,12 +593,14 @@ pub fn show_playlist(
                         .color(palette().text_secondary),
                 );
                 ui.add_space(6.0);
-                if draw_cover_art(
+                let cover_url = track.effective_cover_url();
+                if draw_cover_art_img(
                     ui,
                     Vec2::splat(34.0),
                     track.cover_color,
                     &track.title,
                     6,
+                    cover_url.as_deref(),
                 )
                 .clicked()
                 {

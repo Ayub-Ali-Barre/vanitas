@@ -1,6 +1,6 @@
 use crate::icons::{self, Icon};
 use crate::models::{LibraryData, SearchFilter, Track};
-use crate::theme::{card_frame, draw_cover_art, format_seconds, pill_button, palette};
+use crate::theme::{card_frame, draw_cover_art_img, format_seconds, pill_button, palette};
 use eframe::egui::{self, RichText, Rounding, Stroke, Vec2};
 
 pub struct SearchActions {
@@ -242,12 +242,14 @@ pub fn show(
                         .inner_margin(egui::Margin::symmetric(8.0, 6.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                if draw_cover_art(
+                                let cover_url = track.effective_cover_url();
+                                if draw_cover_art_img(
                                     ui,
                                     Vec2::splat(36.0),
                                     track.cover_color,
                                     &track.title,
                                     6,
+                                    cover_url.as_deref(),
                                 )
                                 .clicked()
                                 {

@@ -1,6 +1,6 @@
 use crate::icons::{self, Icon};
-use crate::models::{NowPlayingTab, Page, Track};
-use crate::theme::{draw_cover_art, draw_mini_waveform, format_seconds, icon_button, palette};
+use crate::models::{NowPlayingTab, Page, RepeatMode, Track};
+use crate::theme::{draw_cover_art_img, draw_mini_waveform, format_seconds, icon_button, palette};
 use eframe::egui::{self, RichText, Vec2};
 
 pub struct PlayerBarActions {
@@ -21,7 +21,7 @@ pub fn show(
     is_playing: bool,
     position_secs: f32,
     shuffle: bool,
-    repeat: bool,
+    repeat: RepeatMode,
     volume: f32,
     current_page: &Page,
     now_playing_tab: NowPlayingTab,
@@ -43,7 +43,15 @@ pub fn show(
         // Vänster: Omslag + Låttitel + Artist + Vågform + Hjärta
         cols[0].horizontal_centered(|ui| {
             if let Some(track) = current_track {
-                draw_cover_art(ui, Vec2::splat(48.0), track.cover_color, &track.title, 8);
+                let cover_url = track.effective_cover_url();
+                draw_cover_art_img(
+                    ui,
+                    Vec2::splat(48.0),
+                    track.cover_color,
+                    &track.title,
+                    8,
+                    cover_url.as_deref(),
+                );
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     ui.add_space(8.0);
@@ -145,15 +153,28 @@ pub fn show(
                     {
                         actions.next = true;
                     }
-                    let rep_col = if repeat {
+                    let rep_col = if repeat != RepeatMode::Off {
                         palette().accent_orange
                     } else {
                         palette().text_secondary
                     };
-                    if icon_button(ui, Icon::Repeat, Vec2::new(28.0, 36.0), 14.0, rep_col)
-                        .on_hover_text("Upprepa")
-                        .clicked()
-                    {
+                    let rep_tip = match repeat {
+                        RepeatMode::Off => "Upprepa: Av",
+                        RepeatMode::All => "Upprepa: Alla",
+                        RepeatMode::One => "Upprepa: En låt",
+                    };
+                    let rep_resp = icon_button(ui, Icon::Repeat, Vec2::new(28.0, 36.0), 14.0, rep_col)
+                        .on_hover_text(rep_tip);
+                    if repeat == RepeatMode::One && ui.is_rect_visible(rep_resp.rect) {
+                        ui.painter().text(
+                            rep_resp.rect.center_top() + Vec2::new(9.0, 9.0),
+                            egui::Align2::CENTER_CENTER,
+                            "1",
+                            egui::FontId::proportional(9.5),
+                            palette().accent_orange,
+                        );
+                    }
+                    if rep_resp.clicked() {
                         actions.toggle_repeat = true;
                     }
                 },
